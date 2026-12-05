@@ -1,1 +1,67 @@
 
+Hack the Box : Assistant PCA Artifacts Analysis
+Focus: 
+Windows Forensics.
+Timeline Analysis.
+
+Date: Dec 3, 2026
+
+Given, The PCA logs from compromised Win11 system of a QA Engineer, Create a Minimal Detailed Timeline to fill in after a detailed analysis.
+Files:
+PcaAppLaunchDic.txt -> Containing all the application records like Path and last launch datetime.
+PcaGeneralDb0.txt -> Containing Program details like Name, Vendor, Version and PCA events.
+PcaGeneralDb1.txt -> Empty Database file.
+
+First, I noted each program, its path and its time to see what had run. Ex. `PcaAppLaunchDic.txt` showed FTK Imager, KAPE, 7-Zip, rclone and Eraser,
+among ordinary programs such as Notepad and Photos.
+Secondly, I sorted entries from both files by time so I could see the order of events. Example: rclone appears at 11:32:00 in `PcaAppLaunchDic.txt` and at 11:32:08
+in `PcaGeneralDb0.txt` with exit code 0x1.
+Than, I looked for suspicious tools used close together, not isolated events. And searched about the program used in the google, and I asked myself Why that program might have been used at that point.
+I misinterpreted the 7z2600-x64.exe log thinking it was the start of Data Collection process but it was a installation of tool and the real execution of 7zFM.exe was a real data collection process start.
+Finally, I searched each filename in both files to find extra timestamps and context. Example: `7zFM.exe` launched at 11:37:07.600 and had a later PCA event at 11:40:03.043. I used the difference, 175.443 seconds, as my estimate of the
+collection duration.
+
+TimeLine
+Time (UTC)	Source	Observation	My interpretation
+11:30:26	GeneralDb0	7z2600-x64.exe abnormal exit and installer failed events	7-Zip setup
+11:30:37	AppLaunchDic	7z2600-x64.exe launched	7-Zip setup
+11:32:00	AppLaunchDic	rclone.exe 1.73.3 launched	Transfer tool present
+11:32:08	GeneralDb0	rclone.exe exit code 0x1	Possibly a test or failed run
+11:37:07	AppLaunchDic	7zFM.exe launched	Start of data collection
+11:40:03	GeneralDb0	7zFM.exe PCA resolver event	Taken as end of collection
+11:40:16	AppLaunchDic	Windows Terminal launched	Possible exfiltration step
+11:42:11	AppLaunchDic	Eraser 6.2.0.2996 installer launched	Anti-forensics preparation
+11:43:38	AppLaunchDic	Eraser.exe launched	Possible evidence destruction
+12:00:25	AppLaunchDic	Desktop\KAPE\gkape.exe launched	Likely responder activity
+
+Key findings
+Collection start: 2026-04-08 11:37:07 (7-Zip File Manager)
+Collection duration (estimate): 11:40:03.043 - 11:37:07.600 = 175.443 seconds
+Likely transfer tool: rclone 1.73.3
+Likely anti-forensics tool: Eraser 6.2.0.2996
+
+Limitations
+The logs do not show which files were accessed or archived.
+They do not show command lines, so exfiltration is not confirmed.
+A PCA resolver event does not prove that a program finished its task.
+PcaAppLaunchDic.txt is not a full execution history.
+
+Next steps in a real investigation
+PowerShell history, for rclone commands
+rclone.conf, for the remote destination
+Prefetch, if enabled, for execution history
+$MFT and $UsnJrnl, for archive creation and deletion
+SRUM and network logs, for outbound data volume
+
+MITRE ATT&CK (suggested mapping)
+Technique	ID                   	  Evidence         strength
+Archive via Utility	              T1560.001	       Moderate: 7-Zip use, no archive seen
+Exfiltration to Cloud Storage	    T1567.002	       Weak: rclone present, no transfer seen
+Indicator Removal: File Deletion	T1070.004	       Weak: Eraser launched, no deletion seen
+
+What I learned
+My first instinct was to focus on 7-Zip, but I let FTK Imager and KAPE distract me.
+Installing a tool is different from using it.
+One program can appear in several files with different timestamps.
+I should separate what the log shows from what I infer.
+I used an AI assistant while working through this lab. Some of its early answers were wrong, so each conclusion needs checking against the evidence.
